@@ -112,7 +112,7 @@ def cmd_route(args) -> int:
     if thinking:
         from .adapters.base import thinking_params
         try:
-            thinking_params(provider, thinking)
+            thinking_params(provider, thinking, api_model_of(model_name, cfg))
         except ValueError as e:
             print(f"error: {e} (model '{model_name}')", file=sys.stderr)
             return 1
@@ -132,6 +132,13 @@ def cmd_route(args) -> int:
         print(f"endpoint:  {endpoint}")
     if thinking:
         print(f"thinking:  {thinking}")
+    cache_prefix = getattr(args, "cache_prefix", 0) or 0
+    if cache_prefix < 0 or cache_prefix > len(tagged["description"]):
+        print(f"error: --cache-prefix {cache_prefix} is outside the task "
+              f"({len(tagged['description'])} characters)", file=sys.stderr)
+        return 1
+    if cache_prefix:
+        print(f"cache:     first {cache_prefix} characters shared with other calls")
     print(f"est. cost: ${est_cost:.6f}  (1 000 in + 500 out tokens)")
 
     if args.dry_run:
@@ -162,15 +169,21 @@ def cmd_route(args) -> int:
         output = adapter.complete(prompt=tagged["description"],
                                   model=api_model_of(model_name, cfg),
                                   endpoint=endpoint, max_tokens=args.max_tokens,
-                                  thinking=thinking)
+                                  thinking=thinking, cache_prefix=cache_prefix)
     except Exception as e:
         print(f"API error: {e}", file=sys.stderr)
         return 1
 
-    # Inject token counts into task so gate can price the call
+    # Inject token counts into task so gate can price the call: the provider's own counts when
+    # it gave them (2026-12-02), else the old estimate (4 tokens a word, about twice the truth).
     tagged["model"] = model_name
-    tagged["in_tokens"] = len(tagged["description"].split()) * 4   # rough estimate
-    tagged["out_tokens"] = len(output.split()) * 4
+    usage = getattr(adapter, "usage", None)
+    if usage:
+        tagged["usage"] = usage
+        tagged["in_tokens"], tagged["out_tokens"] = usage["in"], usage["out"]
+    else:
+        tagged["in_tokens"] = len(tagged["description"].split()) * 4   # rough estimate
+        tagged["out_tokens"] = len(output.split()) * 4
 
     try:
         result = gate(output, tagged, cfg)
@@ -186,6 +199,7 @@ def cmd_route(args) -> int:
         cost_usd=result["cost_usd"],
         flags=result["flags"],
         passed=result["passed"],
+        tokens=usage or {"in": tagged["in_tokens"], "out": tagged["out_tokens"], "estimated": True},
     )
 
     print(f"\n--- output ---\n{output}")
@@ -194,6 +208,10 @@ def cmd_route(args) -> int:
     if result["flags"]:
         print(f"flags:  {', '.join(result['flags'])}")
     print(f"cost:   ${result['cost_usd']:.6f}")
+    if usage:
+        print(f"tokens: in {usage['in']} cached {usage['cached']} written {usage['written']} out {usage['out']}")
+    else:
+        print(f"tokens: estimated in {tagged['in_tokens']} out {tagged['out_tokens']}")
 
     # ---- Judge (P2; opt-in via --judge) ----
     if args.judge:
@@ -289,6 +307,10 @@ def main(argv=None) -> int:
                         "a long batch prompt can spend the whole budget before any answer")
     r.add_argument("--worker", default=None,
                    help="pin a specific roster model as the worker (e.g. for a cross-provider second opinion)")
+    r.add_argument("--cache-prefix", type=int, default=0, dest="cache_prefix",
+                   help="the first N characters of the task are shared with other calls: ask the provider "
+                        "to cache them (Anthropic: a cache_control block; Mistral: a prompt_cache_key). "
+                        "Cached input is billed at the model's price.cached_in")
     r.add_argument("--judge", action="store_true",
                    help="[P2] cross-provider judge scores the output; escalates if low")
     r.set_defaults(func=cmd_route)

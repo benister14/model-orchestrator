@@ -2,7 +2,7 @@ import os
 
 from openai import OpenAI
 
-from .base import Adapter, answer_text
+from .base import Adapter, answer_text, chat_usage
 
 # Gemini exposes an OpenAI-compatible endpoint, so we reuse the openai SDK
 # rather than add a google-genai dependency (see code conventions in CLAUDE.md).
@@ -33,4 +33,5 @@ class GoogleAdapter(Adapter):
             max_tokens=max_tokens,
             messages=messages,
         )
+        self.usage = chat_usage(response)
         return answer_text(response)
