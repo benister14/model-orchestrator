@@ -169,7 +169,8 @@ def cmd_route(args) -> int:
         output = adapter.complete(prompt=tagged["description"],
                                   model=api_model_of(model_name, cfg),
                                   endpoint=endpoint, max_tokens=args.max_tokens,
-                                  thinking=thinking, cache_prefix=cache_prefix)
+                                  thinking=thinking, cache_prefix=cache_prefix,
+                                  **({"system": args.system} if getattr(args, "system", None) else {}))
     except Exception as e:
         print(f"API error: {e}", file=sys.stderr)
         return 1
@@ -311,6 +312,9 @@ def main(argv=None) -> int:
                    help="the first N characters of the task are shared with other calls: ask the provider "
                         "to cache them (Anthropic: a cache_control block; Mistral: a prompt_cache_key). "
                         "Cached input is billed at the model's price.cached_in")
+    r.add_argument("--system", default=None,
+                   help="a system instruction for the worker (Anthropic and Mistral take it; others ignore it). "
+                        "Claude Sonnet 5.5 writes its reasoning before a requested JSON unless told otherwise here")
     r.add_argument("--judge", action="store_true",
                    help="[P2] cross-provider judge scores the output; escalates if low")
     r.set_defaults(func=cmd_route)

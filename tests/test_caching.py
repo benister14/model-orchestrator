@@ -204,3 +204,24 @@ def test_cli_prices_from_usage_prints_and_logs_the_tokens(monkeypatch, tmp_path,
     route = [e for e in logged if e["event"] == "route"][-1]
     assert route["tokens"] == {"in": 10_000, "cached": 9_000, "written": 0, "out": 100}
     assert route["cost_usd"] == pytest.approx(0.0036)
+
+
+def test_cli_passes_a_system_instruction(monkeypatch, tmp_path, capsys):
+    import orchestrator.adapters as adapters
+    import orchestrator.runlog as runlog
+    monkeypatch.setattr(runlog, "LOG_DIR", tmp_path)
+    monkeypatch.setenv("ORCHESTRATOR_LOG_DIR", str(tmp_path))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    seen = {}
+
+    class Fake:
+        usage = None
+
+        def complete(self, prompt, model, **kw):
+            seen.update(kw)
+            return "{}"
+
+    monkeypatch.setattr(adapters, "get_adapter", lambda provider: Fake())
+    assert main(["route", "q", "--sensitive", "--worker", "claude-sonnet-5-5", "--system", "JSON only."]) == 0
+    assert seen["system"] == "JSON only."
+    assert main(["route", "q", "--sensitive", "--worker", "claude-sonnet-5-5"]) == 0
