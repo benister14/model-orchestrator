@@ -2,7 +2,7 @@ import os
 
 from openai import OpenAI
 
-from .base import Adapter, answer_text, thinking_params
+from .base import Adapter, answer_text, chat_usage, thinking_params
 
 
 class OpenAIAdapter(Adapter):
@@ -47,4 +47,5 @@ class OpenAIAdapter(Adapter):
             messages=messages,
             **thinking_params("openai", kwargs.get("thinking")),
         )
+        self.usage = chat_usage(response)
         return answer_text(response)

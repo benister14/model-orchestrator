@@ -67,7 +67,12 @@ def answer_text(response) -> str:
 THINKING_LEVELS = ("off", "low", "medium", "high")
 
 
-def thinking_params(provider: str, level: str | None) -> dict:
+# Claude models whose API refuses thinking {"type": "disabled"}: the lowest setting there is
+# "between_tools" (no thinking before a reply; claude-api reference, Sonnet 5.5 breaking change 1).
+_ANTHROPIC_OFF_IS_BETWEEN_TOOLS = ("claude-sonnet-5-5",)
+
+
+def thinking_params(provider: str, level: str | None, model: str | None = None) -> dict:
     """Request parameters for a --thinking level (empty = the provider default)."""
     if level is None:
         return {}
@@ -77,7 +82,59 @@ def thinking_params(provider: str, level: str | None) -> dict:
         return {"reasoning_effort": level}
     if provider == "openai" and level in ("low", "medium", "high"):
         return {"reasoning_effort": level}
+    if provider == "anthropic":
+        if level == "off":
+            off = "between_tools" if (model or "").startswith(_ANTHROPIC_OFF_IS_BETWEEN_TOOLS) else "disabled"
+            return {"thinking": {"type": off}}
+        return {"output_config": {"effort": level}}  # adaptive thinking, kept short at "low"
     raise ValueError(f"--thinking {level} is not supported for provider '{provider}'")
+
+
+def chat_usage(response) -> dict | None:
+    """Token counts of an OpenAI-compatible chat completion, as the provider bills them.
+
+    in = every prompt token (cached ones included), cached = those served from the provider's
+    prompt cache, written = 0 (these providers charge no cache write), out = completion tokens
+    (hidden reasoning included). None when the response carries no usage."""
+    u = getattr(response, "usage", None)
+    if u is None:
+        return None
+    prompt, out = getattr(u, "prompt_tokens", None), getattr(u, "completion_tokens", None)
+    if not isinstance(prompt, int) or not isinstance(out, int):
+        return None
+    details = getattr(u, "prompt_tokens_details", None)
+    cached = details.get("cached_tokens") if isinstance(details, dict) else getattr(details, "cached_tokens", None)
+    return {"in": prompt, "cached": cached if isinstance(cached, int) else 0, "written": 0, "out": out}
+
+
+def messages_usage(message) -> dict | None:
+    """Token counts of an Anthropic Messages response, in the same shape as chat_usage.
+
+    Anthropic's input_tokens is only the uncached remainder: the whole prompt is
+    input_tokens + cache_creation_input_tokens + cache_read_input_tokens."""
+    u = getattr(message, "usage", None)
+    if u is None:
+        return None
+    base, out = getattr(u, "input_tokens", None), getattr(u, "output_tokens", None)
+    if not isinstance(base, int) or not isinstance(out, int):
+        return None
+    read = getattr(u, "cache_read_input_tokens", None) or 0
+    written = getattr(u, "cache_creation_input_tokens", None) or 0
+    return {"in": base + read + written, "cached": read, "written": written, "out": out}
+
+
+def cache_key(prefix: str) -> str:
+    """The same key for every call that shares this prefix (Mistral's prompt_cache_key)."""
+    import hashlib
+    return "pfx-" + hashlib.sha256(prefix.encode("utf-8")).hexdigest()[:32]
+
+
+def split_prefix(prompt: str, cache_prefix: int | None) -> tuple[str, str] | None:
+    """(shared prefix, rest) when the caller marked the first `cache_prefix` characters as shared, else None."""
+    if not cache_prefix or cache_prefix <= 0:
+        return None
+    n = min(cache_prefix, len(prompt))
+    return prompt[:n], prompt[n:]
 
 
 def content_blocks_text(message) -> str:
@@ -102,6 +159,9 @@ def content_blocks_text(message) -> str:
 
 
 class Adapter(ABC):
+    # token counts of the last call, as the provider reported them (chat_usage / messages_usage)
+    usage: dict | None = None
+
     @abstractmethod
     def complete(self, prompt: str, model: str, **kwargs) -> str:
         """Send prompt to model and return the response text."""

@@ -2,7 +2,7 @@ import os
 
 from openai import OpenAI
 
-from .base import Adapter, answer_text
+from .base import Adapter, answer_text, cache_key, chat_usage, split_prefix
 
 _BASE_URL = "https://api.mistral.ai/v1"
 
@@ -26,9 +26,17 @@ class MistralAdapter(Adapter):
         if kwargs.get("system"):
             messages.append({"role": "system", "content": kwargs["system"]})
         messages.append({"role": "user", "content": prompt})
+        extra = {}
+        split = split_prefix(prompt, kwargs.get("cache_prefix"))
+        if split:
+            # Mistral caches a repeated prompt prefix by itself; calls that carry the same
+            # prompt_cache_key are more likely to land where that prefix is already cached.
+            extra["prompt_cache_key"] = cache_key(split[0])
         response = self._client_().chat.completions.create(
             model=model,
             max_tokens=max_tokens,
             messages=messages,
+            **({"extra_body": extra} if extra else {}),
         )
+        self.usage = chat_usage(response)
         return answer_text(response)

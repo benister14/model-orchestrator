@@ -59,6 +59,24 @@ models:
     status: active
     eol_date: null
     roles: [orchestrator, author, long_context_sensitive, judge_sensitive]
+  # 2026-12-02: the two current Claude models, pin-only (roles: [] = never picked by routing), for
+  # the ICP reader's step questions (Benjamin 2026-12-02: measure Claude for the steps). Prices from
+  # the claude-api reference: cache reads 0.05x on Sonnet 5.5, 0.1x on Haiku 5.5; 5-minute cache
+  # writes 1.25x. Haiku 5.5's 0.10/0.50 holds for prompts up to 100K tokens (0.50/2.50 above).
+  claude-sonnet-5-5:
+    provider: anthropic
+    price: { in: 2.00, out: 10.00, cached_in: 0.10, cache_write: 2.50 }
+    context: 1000000
+    status: trial
+    eol_date: null
+    roles: []
+  claude-haiku-5-5:
+    provider: anthropic
+    price: { in: 0.10, out: 0.50, cached_in: 0.01, cache_write: 0.125 }
+    context: 1000000
+    status: trial
+    eol_date: null
+    roles: []
   claude-opus-5:
     provider: anthropic
     price: { in: 5.00, out: 25.00 }
@@ -128,7 +146,7 @@ models:
   mistral-medium-3-5:
     provider: mistral
     api_model: mistral-medium-latest  # = Mistral Medium 3.5
-    price: { in: 1.50, out: 7.50 }
+    price: { in: 1.50, out: 7.50, cached_in: 0.15 }   # cached input billed at 10% (Mistral pricing, 2026-12-02)
     context: 128000                   # unpublished; conservative carry-over
     status: active
     eol_date: null
@@ -177,7 +195,7 @@ thresholds:
   debate:               { max_rounds: 2, stop_score_gap: 0.10 }
   escalate_to_claude_when_judge_below: 0.75
   fact_flags_escalate_above: 2
-  cost_ceiling_per_session_usd: 10.00  # PER DAY in practice: gate.py sums today's log (~/.orchestrator/logs/<date>.jsonl). Raised 2.00 -> 10.00 on 2026-09-28 (Benjamin): the $2 placeholder blocked a 4-batch corpus review at $1.82.
+  cost_ceiling_per_session_usd: 10.00  # PER DAY in practice: gate.py sums today's log (~/.orchestrator/logs/<date>.jsonl). Raised 2.00 -> 10.00 on 2026-09-28 (Benjamin): the $2 placeholder blocked a 4-batch corpus review at $1.82. (Briefly 12.00 on 2026-10-02 for the classification-engine audit, $0.93; restored.)
 
 # ---- Adaptive roster (P7 — built on the P4 logs) ----------------------
 adaptive:

@@ -56,8 +56,7 @@ def test_thinking_maps_per_provider():
     assert thinking_params("openai", "high") == {"reasoning_effort": "high"}
 
 
-@pytest.mark.parametrize("provider,level", [("openai", "off"), ("mistral", "low"), ("google", "off"),
-                                            ("anthropic", "low")])
+@pytest.mark.parametrize("provider,level", [("openai", "off"), ("mistral", "low"), ("google", "off")])
 def test_thinking_unsupported_is_an_error_not_a_silent_no_op(provider, level):
     with pytest.raises(ValueError, match="not supported"):
         thinking_params(provider, level)
